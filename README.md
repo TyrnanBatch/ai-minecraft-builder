@@ -11,7 +11,7 @@ your words ──► word table (16 numbers per word) ──► transformer ─�
                                                      (in .mcfunction)   BOX, ROOF, DOOR …
 ```
 
-- **Training (outside the game):** about 3,400 real player builds, each described by a local LLM and converted into shape commands, are used to train a small PyTorch model.
+- **Training (outside the game):** about 3,800 real player builds, each described by a local LLM and converted into shape commands, are used to train a small PyTorch model.
 - **Running (inside the game):** the trained weights are compiled into `.mcfunction` files. The game does the maths with scoreboards and builds the result.
 
 Full details are in [docs/pipeline.md](docs/pipeline.md).
@@ -27,34 +27,35 @@ Everything runs locally on two everyday machines. No cloud GPUs or paid APIs wer
 
 All 4,074 builds were described by **Qwen 3.5 (9B)** running in Ollama, with the work split across both machines.
 
-## Current version: v2
+## Current version: v3
 
 | | |
 |---|---|
 | Parameters | 310k |
-| Training time | ~45 min to its best model (epoch 31) on a GTX 980 Ti |
-| Test loss | 0.998 |
+| Training time | ~64 min (40 epochs) on a GTX 980 Ti |
+| Training data | 3,837 builds (cleaner shapes: real roofs, gable ends, whole walls) |
+| Test loss | 1.115 (not comparable to v2: different data) |
 | Input | up to 20 words |
-| Output | shape tokens, max 512 (about 60–100 shapes), sampled at temperature 0.4 |
+| Output | shape tokens, max 512, sampled at temperature 0.6 |
 | Build space | 32 × 48 × 32 |
 | Status | Python model only: not playable in Minecraft yet |
 
-### What v2 builds right now (temperature 0.4)
+### What v3 builds right now
 
-| "cozy cottage with a fence" | "tall narrow brick tower" |
+| "cozy cottage with a fence" (temp 0.6) | "tall narrow brick tower" (temp 0.4) |
 |---|---|
-| ![v2 cottage](docs/images/v2/cozy_cottage_with_fence_temp_40.png) | ![v2 tower](docs/images/v2/tall_narrow_brick_tower_t40.png) |
+| ![v3 cottage](docs/images/v3/cozy_cottage_t60.png) | ![v3 tower](docs/images/v3/brick_tower_t40.png) |
 
-The cottage now reads as a building, with walls, corner posts, windows, a door and a roof. The tower shows the main weakness: it ignored "tall" and "brick".
+v3 is the same size as v2 but trained on cleaner data. The cottage now has a foundation, walls, windows, a door and a stepped roof. The tower follows "brick" (v2 made it wood), but it still ignores "tall narrow".
 
-## Known issues (v2)
+## Known issues (v3)
 
-- **No playable world yet.** v2 only runs in Python (PyTorch). It hasn't been compiled into a datapack, so there's no world file to download and nothing runs inside Minecraft yet.
-- **Not good houses yet.** Roofs are stacked slabs rather than slopes, and the proportions are off.
-- **Prompt details get lost.** Size and material words like "tall" and "brick" are sometimes ignored.
-- **Overfitting.** Test loss was best at epoch 31 and then got worse, so the model memorises builds instead of learning general rules.
+- **No playable world yet.** v3 only runs in Python (PyTorch). It hasn't been compiled into a datapack, so there's no world file to download and nothing runs inside Minecraft yet.
+- **Size words are ignored.** "Tall narrow" still gives a wide, low build.
+- **Small details get lost,** for example the fence in "cottage with a fence".
+- **Temperature matters.** 0.4 is tidy but plain, and 0.8 is detailed but messy. 0.6 is the best balance.
 
-v3 is in progress: cleaner roof shapes in the training data, dropout, and shorter training. See [docs/versions/v2.md](docs/versions/v2.md) for details.
+v4 is being planned: a size and material plan at the start of each build, building-stage markers, and material-swap augmentation. See [docs/versions/v3.md](docs/versions/v3.md) for details.
 
 ## Version history
 
@@ -62,7 +63,8 @@ v3 is in progress: cleaner roof shapes in the training data, dropout, and shorte
 |---|---|---|---|---|
 | [v1](docs/versions/v1.md) | 108k | ~25 min | First model | Right materials and size, lumpy layout, not in game yet |
 | [v2](docs/versions/v2.md) | 310k | ~45 min to best (200 epoch run) | Bigger model, temperature 0.4 | More house-like, overfits after epoch 31, ignores some prompt words |
-| v3 | ~310k | – | Cleaner roof shapes, dropout, ~40 epochs | In progress |
+| [v3](docs/versions/v3.md) | 310k | ~64 min | Cleaner converter (roofs, GABLE, merged walls), 70% cutoff, dropout 0.1, 40 epochs | Real roofs and windows at temp 0.6, follows "brick", still ignores size words |
+| v4 | ~310k | – | Plan-first tokens, building stages, material swaps | Planning |
 
 ## Download and play
 

@@ -7,10 +7,10 @@ Each step is one script, run from the project folder with `.venv/bin/python <scr
 | 1 | `check_usable.py` | Filters raw builds: must fit 32×48×32, not junk or redstone farms | `data/usable_ids.txt` (4,074 builds) |
 | 2 | `prepare_training_data.py` | Copies usable builds into one folder | `training_data/builds/`, `index.jsonl` |
 | 3 | `describe_builds.py` | Local LLM (Ollama, Qwen 3.5 9B) writes short descriptions of each build. Run split across two machines: PC `0:3400`, laptop `3400:` | `descriptions_pc.jsonl` + `descriptions_laptop.jsonl` (merged) |
-| 4 | `convert_builds.py` | Turns blocks into shape commands (BOX, SHELL, ROOF, DOOR …) with a 32-material palette; drops interiors and edge terrain | `shapes.jsonl`, `palette.json` |
+| 4 | `convert_builds.py` | Turns blocks into shape commands (BOX, SHELL, ROOF, GABLE, DOOR …) with a 32-material palette. Drops interiors and edge terrain, finds sloped roofs from any block, writes gable ends as one GABLE shape, and merges same-material boxes into whole walls. `--preview-dir` writes before/after `.schem` pairs | `shapes.jsonl`, `palette.json` |
 | 5 | `make_word_table.py` | Embeds about 10k words (nomic-embed-text), then PCA down to 16 numbers each | `word_table.npz` |
-| 6 | `build_dataset.py` | Keeps builds with ≥80% match, adds 8 rotations/mirrors, makes the 128-token vocab | `dataset.npz`, `vocab.json`, `prompts.json` |
-| 7 | `train.py` | Trains the transformer and writes test builds | `models/<name>/`, `test_model_schem/<name>/*.schem` |
+| 6 | `build_dataset.py` | Keeps builds above the match cutoff (`--cutoff`, 0.8 for v1–v2, 0.7 from v3 = 3,837 builds), adds 8 rotations/mirrors, makes the 128-token vocab | `dataset.npz`, `vocab.json`, `prompts.json` |
+| 7 | `train.py` | Trains the transformer (`--dropout` from v3) and writes test builds | `models/<name>/`, `test_model_schem/<name>/*.schem` |
 
 Helpers:
 - `npz_to_schem.py` exports any build to a `.schem` file to view in game (for example with WorldEdit in a test world).

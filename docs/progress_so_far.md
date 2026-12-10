@@ -1,6 +1,6 @@
 # Minecraft Build AI: progress so far
 
-*Snapshot: 10 Dec 2026, after model v2.*
+*Snapshot: 10 Dec 2026, after model v3.*
 
 ## The goal
 
@@ -14,7 +14,7 @@ A tiny AI that runs **inside vanilla Minecraft Java** (a datapack, no mods, no c
 4. **Turned blocks into shapes** (`convert_builds.py`). Each build becomes a list of up to about 60 to 100 shape commands (BOX, SHELL, ROOF, DOOR, LIGHT, FENCE, BLOCK and so on) using a 32-material palette. Interiors are dropped and edge terrain is stripped. The median build still matches 99% of its original outside. We kept builds with 80% or better: **3,379 builds**.
 5. **Gave words a meaning** (`make_word_table.py`). Instead of learning English from scratch, we borrow word meanings: about 10,200 words, each as 16 numbers (an Ollama embedding squeezed down with PCA). In game this is just a lookup table.
 6. **Built the training set** (`build_dataset.py`). 8 rotations and mirrors per build give **27,032 sequences**. The vocabulary has 128 tokens, a sequence holds at most 512 tokens, and 5% of builds are held back for testing.
-7. **Trained v1 and v2** (`train.py`) on the PC's GTX 980 Ti.
+7. **Trained v1, v2 and v3** (`train.py`) on the PC's GTX 980 Ti.
 
 ## What v1 is
 
@@ -42,8 +42,22 @@ A tiny AI that runs **inside vanilla Minecraft Java** (a datapack, no mods, no c
 - **Not yet:** they still aren't good houses. Roofs are stacked slabs, and prompt words like "tall" and "brick" are sometimes ignored.
 - **Not yet:** there's still no playable world. v2 only runs in Python.
 
-## Next (v3, in progress)
+## What v3 is
 
-- **Cleaner training data.** The converter now finds roofs and writes them as one shape instead of many thin boxes, with a new GABLE shape for the triangle end walls. It also merges small boxes that belong together. More builds now pass the 80% cutoff (3,665, up from 3,379).
-- **Dropout** and about **40 epochs** to stop memorising.
+- The **same size as v2** (310k), trained on **cleaner data**. The converter now finds sloped roofs and writes them as one shape, writes the triangle end walls as one new GABLE shape, and merges small boxes into whole walls. A typical build went from about 528 tokens to 424.
+- **More builds:** 3,837 at a 70% cutoff (v2 used 3,379).
+- **Dropout 0.1** and **40 epochs**, about 64 minutes.
+
+## How v3 does
+
+- **Better:** at temperature 0.6 the cottage is a real house (foundation, windows, door, stepped roof), "brick" is now followed, and there's no overfitting.
+- **Not yet:** size words like "tall narrow" are ignored, small details like fences are lost, and builds get messy at higher temperatures.
+- **Not yet:** there's still no playable world.
+
+## Next (v4, planning)
+
+- **Plan first:** a few tokens for size and main materials at the start of each build, so it follows the prompt.
+- **Building stages:** marker tokens for floor, walls, roof and details.
+- **Material swaps** for more varied training data.
 - After that: compile the model into a datapack, build the brain room, and package the world.
+- Long term: build anything, not just houses (for example voxelised 3D models, and cylinder and cone shapes).

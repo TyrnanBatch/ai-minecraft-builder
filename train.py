@@ -9,6 +9,7 @@ Run from the project folder:
     .venv/bin/python train.py --smoke                 # 1-minute check that everything works
     .venv/bin/python train.py                         # real run (default ~100k parameters)
     .venv/bin/python train.py --d 96 --layers 4 --name v2     # bigger model
+    .venv/bin/python train.py --d 96 --layers 4 --ff 192 --dropout 0.1 --epochs 40 --name v3
     .venv/bin/python train.py --sample-only --name v1 --prompt "grand stone manor"
 
 Writes models/<name>/model.pt, config.json, log.csv and test_model_schem/<name>/*.schem
@@ -85,9 +86,10 @@ def rope(x, cos, sin):
 
 
 class Block(nn.Module):
-    def __init__(self, d, heads, ff):
+    def __init__(self, d, heads, ff, dropout=0.0):
         super().__init__()
         self.h = heads
+        self.drop = nn.Dropout(dropout)          # training only; does nothing in Minecraft
         self.n1, self.n2 = RMSNorm(d), RMSNorm(d)
         self.qkv = nn.Linear(d, 3 * d, bias=False)
         self.out = nn.Linear(d, d, bias=False)
@@ -99,16 +101,18 @@ class Block(nn.Module):
         q, k, v = self.qkv(self.n1(x)).view(B, T, 3, self.h, D // self.h).permute(2, 0, 3, 1, 4)
         q, k = rope(q, cos, sin), rope(k, cos, sin)
         a = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-        x = x + self.out(a.transpose(1, 2).reshape(B, T, D))
-        return x + self.down(F.relu(self.up(self.n2(x))))
+        x = x + self.drop(self.out(a.transpose(1, 2).reshape(B, T, D)))
+        return x + self.drop(self.down(F.relu(self.up(self.n2(x)))))
 
 
 class BuildModel(nn.Module):
-    def __init__(self, vocab_size=128, word_dim=16, d=64, layers=3, heads=4, ff=128, max_len=512 + MAX_WORDS + 1):
+    def __init__(self, vocab_size=128, word_dim=16, d=64, layers=3, heads=4, ff=128, max_len=512 + MAX_WORDS + 1,
+                 dropout=0.0):
         super().__init__()
         self.tok = nn.Embedding(vocab_size, d)
         self.word = nn.Linear(word_dim, d, bias=False)
-        self.blocks = nn.ModuleList(Block(d, heads, ff) for _ in range(layers))
+        self.blocks = nn.ModuleList(Block(d, heads, ff, dropout) for _ in range(layers))
+        self.drop = nn.Dropout(dropout)
         self.norm = RMSNorm(d)
         hd = d // heads
         inv = 1.0 / (10000 ** (torch.arange(0, hd, 2).float() / hd))
@@ -118,7 +122,7 @@ class BuildModel(nn.Module):
 
     def forward(self, words, word_ok, tokens):
         """words [B, W, 16], word_ok [B, W] bool, tokens [B, T] -> logits [B, T, vocab]."""
-        x = torch.cat([self.word(words), self.tok(tokens)], 1)
+        x = self.drop(torch.cat([self.word(words), self.tok(tokens)], 1))
         B, L, _ = x.shape
         W = words.shape[1]
         causal = torch.ones(L, L, dtype=torch.bool, device=x.device).tril()
@@ -267,6 +271,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--lr", type=float, default=3e-3)
+    ap.add_argument("--dropout", type=float, default=0.0, help="e.g. 0.1 to fight overfitting")
     ap.add_argument("--smoke", action="store_true", help="tiny quick run to check everything works")
     ap.add_argument("--sample-only", action="store_true")
     ap.add_argument("--prompt", action="append", help="prompt(s) for test builds")
@@ -289,7 +294,7 @@ def main():
         return
 
     cfg = {"d": a.d, "layers": a.layers, "heads": a.heads, "ff": a.ff}
-    model = BuildModel(len(data.vocab), data.wdim, **cfg).to(dev)
+    model = BuildModel(len(data.vocab), data.wdim, **cfg, dropout=a.dropout).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"Model: {n_params:,} parameters, {len(data.train_idx):,} training / {len(data.val_idx):,} test sequences")
 
@@ -299,7 +304,8 @@ def main():
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=total, pct_start=0.05)
     mdir.mkdir(parents=True, exist_ok=True)
-    (mdir / "config.json").write_text(json.dumps({**cfg, "params": n_params, "vocab": len(data.vocab)}))
+    (mdir / "config.json").write_text(json.dumps({**cfg, "params": n_params, "vocab": len(data.vocab),
+                                             "dropout": a.dropout}))
     log = open(mdir / "log.csv", "w", newline="")
     w = csv.writer(log); w.writerow(["epoch", "train_loss", "test_loss", "minutes"])
 
