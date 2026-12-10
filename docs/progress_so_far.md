@@ -1,6 +1,6 @@
 # Minecraft Build AI: progress so far
 
-*Snapshot: 10 Dec 2026, after model v1.*
+*Snapshot: 10 Dec 2026, after model v2.*
 
 ## The goal
 
@@ -14,7 +14,7 @@ A tiny AI that runs **inside vanilla Minecraft Java** (a datapack, no mods, no c
 4. **Turned blocks into shapes** (`convert_builds.py`). Each build becomes a list of up to about 60 to 100 shape commands (BOX, SHELL, ROOF, DOOR, LIGHT, FENCE, BLOCK and so on) using a 32-material palette. Interiors are dropped and edge terrain is stripped. The median build still matches 99% of its original outside. We kept builds with 80% or better: **3,379 builds**.
 5. **Gave words a meaning** (`make_word_table.py`). Instead of learning English from scratch, we borrow word meanings: about 10,200 words, each as 16 numbers (an Ollama embedding squeezed down with PCA). In game this is just a lookup table.
 6. **Built the training set** (`build_dataset.py`). 8 rotations and mirrors per build give **27,032 sequences**. The vocabulary has 128 tokens, a sequence holds at most 512 tokens, and 5% of builds are held back for testing.
-7. **Trained v1** (`train.py`) on the PC's GTX GPU.
+7. **Trained v1 and v2** (`train.py`) on the PC's GTX 980 Ti.
 
 ## What v1 is
 
@@ -30,8 +30,20 @@ A tiny AI that runs **inside vanilla Minecraft Java** (a datapack, no mods, no c
 - **Not yet:** the layout is lumpy. Builds don't read clearly as houses.
 - **Not yet:** there's no playable world. v1 only runs in Python, and its builds are viewed as `.schem` files.
 
-## Next
+## What v2 is
 
-- **v2:** about 300k parameters (96 dimensions, 4 layers, 192 feed-forward, 60 epochs). It's in progress in another thread. 300k is about the limit for a reasonable build time in game.
-- If v2 is still lumpy, fix the converter. Gable roof ends currently become many thin boxes, which teaches messy patterns.
-- Then compile the model into a datapack, build the brain room, and package the world.
+- The **same design, 3× bigger:** 310k parameters, with 96 dimensions, 4 layers and a 192-wide feed-forward layer. That's about the most that can still build in reasonable time inside Minecraft.
+- The **best test loss was 0.998** (v1: about 1.1), reached at epoch 31 of a 200-epoch overnight run. After that it overfit, memorising builds instead of learning general rules, so about 40 epochs is enough.
+- Builds are drawn at **temperature 0.4** instead of 0.8.
+
+## How v2 does
+
+- **Better:** at temperature 0.4, builds look much more like buildings, with walls, corner posts, windows, doors and roofs.
+- **Not yet:** they still aren't good houses. Roofs are stacked slabs, and prompt words like "tall" and "brick" are sometimes ignored.
+- **Not yet:** there's still no playable world. v2 only runs in Python.
+
+## Next (v3, in progress)
+
+- **Cleaner training data.** The converter now finds roofs and writes them as one shape instead of many thin boxes, with a new GABLE shape for the triangle end walls. It also merges small boxes that belong together. More builds now pass the 80% cutoff (3,665, up from 3,379).
+- **Dropout** and about **40 epochs** to stop memorising.
+- After that: compile the model into a datapack, build the brain room, and package the world.
