@@ -32,6 +32,7 @@ All 4,074 builds were described by **Qwen 3.5 (9B)** running in Ollama, with the
 | | |
 |---|---|
 | Parameters | 108k |
+| Training time | ~25 min on a GTX 980 Ti |
 | Input | up to 20 words |
 | Output | shape tokens, max 512 (about 60–100 shapes) |
 | Build space | 32 × 48 × 32 |
@@ -54,10 +55,10 @@ See [docs/versions/v1.md](docs/versions/v1.md) for details.
 
 ## Version history
 
-| Version | Params | What changed | Result |
-|---|---|---|---|
-| [v1](docs/versions/v1.md) | 108k | First model | Right materials and size, lumpy layout, not in game yet |
-| v2 | ~300k | Bigger model, longer training | In progress |
+| Version | Params | Training time | What changed | Result |
+|---|---|---|---|---|
+| [v1](docs/versions/v1.md) | 108k | ~25 min | First model | Right materials and size, lumpy layout, not in game yet |
+| v2 | ~300k | – | Bigger model, longer training | In progress |
 
 ## Download and play
 

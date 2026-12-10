@@ -12,7 +12,19 @@ Each step is one script, run from the project folder with `.venv/bin/python <scr
 | 6 | `build_dataset.py` | Keeps builds with ≥80% match, adds 8 rotations/mirrors, makes the 128-token vocab | `dataset.npz`, `vocab.json`, `prompts.json` |
 | 7 | `train.py` | Trains the transformer and writes test builds | `models/<name>/`, `test_model_schem/<name>/*.schem` |
 
-Helper: `npz_to_schem.py` exports any build to a `.schem` file to view in game (for example with WorldEdit in a test world).
+Helpers:
+- `npz_to_schem.py` exports any build to a `.schem` file to view in game (for example with WorldEdit in a test world).
+- `monitor.py` shows a live view of a training run from `models/<name>/log.csv`: loss bar charts, time left, and an overfitting warning. Run it on the training machine, for example `python3 monitor.py v2`.
+
+## Drawing test builds
+
+`train.py` draws test builds automatically at the end of training. To draw more from a saved model, with your own prompts and temperature, run:
+
+```
+python train.py --name v2 --d 96 --layers 4 --ff 192 --sample-only --temperature 0.4 --prompt "wooden barn"
+```
+
+Lower temperature means safer, more typical builds. 0.4 works much better than 0.8.
 
 ## Data sources
 

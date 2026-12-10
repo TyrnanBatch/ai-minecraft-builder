@@ -28,7 +28,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 ARGS = {"BOX": "NNNNNNM", "SHELL": "NNNNNNM", "CYL": "NNNNNM", "CONE": "NNNNNM", "ROOF": "NNNNNAM",
-        "DOOR": "NNNFM", "LIGHT": "NNNL", "FENCE": "NNNNNM", "TREE": "NNNNT", "BLOCK": "NNNM"}
+        "DOOR": "NNNFM", "LIGHT": "NNNL", "FENCE": "NNNNNM", "TREE": "NNNNT", "BLOCK": "NNNM",
+        "GABLE": "NNNNNAM"}
 CLASSES = "ONMFALT"      # O = op or <eos>, N number, M material, F facing, A axis, L light kind, T tree kind
 MAX_WORDS = 20
 TEST_PROMPTS = ["small wooden cabin with a dark roof", "big stone house with a garden",
@@ -45,7 +46,7 @@ def class_masks(vocab):
     i_ops = [tid[o] for o in ops] + [tid["<eos>"]]
     m[0, i_ops] = True
     m[1, [tid[n] for n in nums]] = True
-    start, end = tid["BLOCK"] + 1, tid["N"]
+    start, end = tid[list(ARGS)[-1]] + 1, tid["N"]
     m[2, start:end] = True                                    # materials sit between the ops and facings
     m[3, [tid[f] for f in "NESW"]] = True
     m[4, [tid["X"], tid["Z"]]] = True
@@ -228,7 +229,7 @@ def to_shapes(tokens):
         if op in ("BOX", "SHELL"):
             x0, x1 = sorted((cx(a[0]), cx(a[3]))); y0, y1 = sorted((a[1], a[4])); z0, z1 = sorted((cx(a[2]), cx(a[5])))
             a = [x0, y0, z0, x1, y1, z1, a[6]]
-        elif op in ("ROOF", "FENCE"):
+        elif op in ("ROOF", "GABLE", "FENCE"):
             x0, x1 = sorted((cx(a[0]), cx(a[2]))); z0, z1 = sorted((cx(a[1]), cx(a[3])))
             a = [x0, z0, x1, z1] + a[4:]
         elif op in ("DOOR", "LIGHT", "BLOCK"):
@@ -240,16 +241,16 @@ def to_shapes(tokens):
     return shapes
 
 
-def write_previews(model, data, name, prompts):
+def write_previews(model, data, name, prompts, temperature=0.8):
     from convert_builds import preview_blocks
     from npz_to_schem import write_schem
     out = Path("test_model_schem") / name
     out.mkdir(parents=True, exist_ok=True)
     for p in prompts:
-        toks = generate(model, data, p)
+        toks = generate(model, data, p, temperature)
         shapes = [s for s in to_shapes(toks) if s[0] not in ("CYL", "CONE", "TREE")]
         g, names = preview_blocks(shapes, (32, 48, 32))
-        f = out / (re.sub(r"[^a-z0-9]+", "_", p.lower())[:50] + ".schem")
+        f = out / (re.sub(r"[^a-z0-9]+", "_", p.lower())[:50] + f"_t{int(temperature * 100)}.schem")
         write_schem(g, names, f)
         print(f"  {p!r}: {len(shapes)} shapes, {len(toks)} tokens -> {f}")
 
@@ -270,6 +271,7 @@ def main():
     ap.add_argument("--sample-only", action="store_true")
     ap.add_argument("--prompt", action="append", help="prompt(s) for test builds")
     ap.add_argument("--cpu", action="store_true")
+    ap.add_argument("--temperature", type=float, default=0.8, help="lower = safer, more typical builds")
     a = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() and not a.cpu else "cpu"
@@ -283,7 +285,7 @@ def main():
         cfg = json.loads((mdir / "config.json").read_text())
         model = BuildModel(len(data.vocab), data.wdim, cfg["d"], cfg["layers"], cfg["heads"], cfg["ff"]).to(dev)
         model.load_state_dict(torch.load(mdir / "model.pt", map_location=dev))
-        write_previews(model, data, a.name, prompts)
+        write_previews(model, data, a.name, prompts, a.temperature)
         return
 
     cfg = {"d": a.d, "layers": a.layers, "heads": a.heads, "ff": a.ff}
@@ -335,7 +337,7 @@ def main():
     print(f"\nBest test loss {best:.3f}. Saved {mdir / 'model.pt'}")
     model.load_state_dict(torch.load(mdir / "model.pt", map_location=dev))
     print("Drawing test builds:")
-    write_previews(model, data, a.name, prompts[:2] if a.smoke else prompts)
+    write_previews(model, data, a.name, prompts[:2] if a.smoke else prompts, a.temperature)
 
 
 if __name__ == "__main__":

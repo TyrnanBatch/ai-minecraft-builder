@@ -29,7 +29,7 @@ W, H = 32, 48                # footprint and height limits
 BUDGET = 490                 # build tokens allowed (proposal v2: ~490 + prompt in 512)
 PALETTE_SIZE = 32
 OP_COST = {"BOX": 8, "SHELL": 8, "CYL": 7, "CONE": 7, "ROOF": 8, "DOOR": 6,
-           "LIGHT": 5, "FENCE": 7, "TREE": 6, "BLOCK": 5}
+           "LIGHT": 5, "FENCE": 7, "TREE": 6, "BLOCK": 5, "GABLE": 8}
 
 WOODS = ("pale_oak", "dark_oak", "oak", "spruce", "birch", "jungle", "acacia", "mangrove",
          "cherry", "bamboo", "crimson", "warped")
@@ -321,6 +321,142 @@ def gable(x0, z0, x1, z1, y, axis):
     return cells
 
 
+def gable_ends(x0, z0, x1, z1, y, axis):
+    """Cells of the triangular end walls under a roof: (x, y, z) in the planes x=x0 and x=x1
+    (axis X, triangle across z) or z=z0 and z=z1 (axis Z, triangle across x)."""
+    cells, k = [], 0
+    s0, s1 = (z0, z1) if axis == "X" else (x0, x1)
+    ends = {x0, x1} if axis == "X" else {z0, z1}
+    while s0 + k <= s1 - k and y + k < H:
+        for e in ends:
+            for s in range(s0 + k, s1 - k + 1):
+                cells.append((e, y + k, s) if axis == "X" else (s, y + k, e))
+        k += 1
+    return cells
+
+
+def runs(line):
+    """Maximal runs of True in a 1D bool array -> [(start, end)] inclusive."""
+    out, start = [], None
+    for i, v in enumerate(list(line) + [False]):
+        if v and start is None:
+            start = i
+        elif not v and start is not None:
+            out.append((start, i - 1)); start = None
+    return out
+
+
+def inside(p, shape):
+    return all(0 <= p[i] < shape[i] for i in range(3))
+
+
+def find_block_roofs(M, ok, min_layers=2):
+    """Gable roofs drawn with any block (stairs, slabs or full blocks).
+    M: cells of one material still to explain; ok: cells that may be covered (M + windows).
+    Seeds are pairs of same-length rows at the same height; a seed is a roof when the rows
+    step inwards by one per layer (>=85% of the roof surface present) and the outside of each
+    step is open (so walls and solid boxes are not mistaken for roofs).
+    -> list of (x0, z0, x1, z1, y, axis, cells)"""
+    found = []
+    for axis in ("X", "Z"):
+        rows = {}
+        for y in range(M.shape[1]):
+            for s in range(M.shape[2] if axis == "X" else M.shape[0]):
+                line = M[:, y, s] if axis == "X" else M[s, y, :]
+                for t0, t1 in runs(line):
+                    if t1 - t0 >= 1:
+                        rows.setdefault((y, t0, t1), []).append(s)
+        for (y, t0, t1), ss in rows.items():
+            for i, sa in enumerate(ss):
+                for sb in ss[i + 1:]:
+                    if sb - sa < 2:
+                        continue
+                    x0, x1, z0, z1 = (t0, t1, sa, sb) if axis == "X" else (sa, sb, t0, t1)
+                    want = [(x, yy, z) for x, yy, z, _ in gable(x0, z0, x1, z1, y, axis)]
+                    want = [p for p in want if inside(p, M.shape)]
+                    layers = len({p[1] for p in want})
+                    if layers < min_layers or layers < (sb - sa) // 2:
+                        continue
+                    cov = sum(ok[p] for p in want) / len(want)
+                    if cov < 0.85:
+                        continue
+                    # outside of every step (one out, same height) must be mostly open
+                    outer, k = [], 1
+                    while sa + k <= sb - k and y + k < M.shape[1]:
+                        for t in range(t0, t1 + 1):
+                            for s in (sa + k - 1, sb - k + 1):
+                                outer.append((t, y + k, s) if axis == "X" else (s, y + k, t))
+                        k += 1
+                    if outer and sum(M[p] for p in outer) / len(outer) > 0.3:
+                        continue
+                    found.append((len(want), x0, z0, x1, z1, y, axis, want))
+    found.sort(key=lambda f: -f[0])
+    taken, out = np.zeros_like(M), []
+    for n, x0, z0, x1, z1, y, axis, want in found:
+        if sum(taken[p] for p in want) > 0.2 * n:
+            continue
+        for p in want:
+            taken[p] = True
+        out.append((x0, z0, x1, z1, y, axis, want))
+    return out
+
+
+def find_gable_ends(M, ok):
+    """Triangular walls (a gable end under a roof): a row with each layer above one shorter at
+    both ends, at least 3 layers, >=85% present, open just outside the slope.
+    Two matching triangles in parallel planes become one GABLE.
+    -> list of (x0, z0, x1, z1, y, axis, cells)"""
+    tris = []
+    for axis in ("X", "Z"):                       # axis X: planes x = c, triangle across z
+        for c in range(M.shape[0] if axis == "X" else M.shape[2]):
+            plane = M[c] if axis == "X" else M[:, :, c]          # [y, s] for X, [x?]..
+            if axis == "Z":
+                plane = M[:, :, c].T                              # [y, x]
+            for y in range(plane.shape[0]):
+                for s0, s1 in runs(plane[y]):
+                    if s1 - s0 < 4:
+                        continue
+                    cells, outer, k = [], [], 0
+                    while s0 + k <= s1 - k and y + k < plane.shape[0]:
+                        cells += [(y + k, s) for s in range(s0 + k, s1 - k + 1)]
+                        if k:
+                            outer += [(y + k, s0 + k - 1), (y + k, s1 - k + 1)]
+                        k += 1
+                    if k < 3:
+                        continue
+                    if y + k < plane.shape[0]:
+                        outer.append((y + k, (s0 + s1) // 2))
+                    to3 = (lambda yy, s: (c, yy, s)) if axis == "X" else (lambda yy, s: (s, yy, c))
+                    cells3 = [to3(*p) for p in cells]
+                    if sum(ok[p] for p in cells3) / len(cells3) < 0.85:
+                        continue
+                    if sum(M[to3(*p)] for p in outer) / len(outer) > 0.25:
+                        continue
+                    tris.append((len(cells3), axis, c, s0, s1, y, cells3))
+    tris.sort(key=lambda t: -t[0])
+    taken, chosen = np.zeros_like(M), []
+    for t in tris:
+        if any(taken[p] for p in t[6]):
+            continue
+        for p in t[6]:
+            taken[p] = True
+        chosen.append(t)
+    out, used = [], set()
+    for i, (n, axis, c, s0, s1, y, cells) in enumerate(chosen):
+        if i in used:
+            continue
+        mate = next((j for j, o in enumerate(chosen) if j > i and j not in used and
+                     (o[1], o[3], o[4], o[5]) == (axis, s0, s1, y)), None)
+        e0, e1, cells = c, c, list(cells)
+        if mate is not None:
+            used.add(mate); e1 = chosen[mate][2]; cells += chosen[mate][6]
+            e0, e1 = min(e0, e1), max(e0, e1)
+        used.add(i)
+        x0, x1, z0, z1 = (e0, e1, s0, s1) if axis == "X" else (s0, s1, e0, e1)
+        out.append((x0, z0, x1, z1, y, axis, cells))
+    return out
+
+
 def components(mask):
     seen = np.zeros_like(mask)
     out = []
@@ -361,6 +497,11 @@ def render(shapes, shape_xyz, mat_id, door_id, light_id, fence_id):
             for x, yy, z, _p in gable(x0, z0, x1, z1, y, axis):
                 if x < shape_xyz[0] and yy < shape_xyz[1] and z < shape_xyz[2]:
                     g[x, yy, z] = mat_id[m]
+        elif op == "GABLE":
+            _, x0, z0, x1, z1, y, axis, m = s
+            for x, yy, z in gable_ends(x0, z0, x1, z1, y, axis):
+                if x < shape_xyz[0] and yy < shape_xyz[1] and z < shape_xyz[2]:
+                    g[x, yy, z] = mat_id[m]
         elif op == "BLOCK":
             _, x, y, z, m = s
             g[x, y, z] = mat_id[m]
@@ -390,11 +531,93 @@ def volume(s):
     op = s[0]
     if op in ("BOX", "SHELL"):
         return (s[4] - s[1] + 1) * (s[5] - s[2] + 1) * (s[6] - s[3] + 1)
-    if op == "ROOF":
+    if op in ("ROOF", "GABLE"):
         return (s[3] - s[1] + 1) * (s[4] - s[2] + 1)
     if op == "FENCE":
         return max(s[3] - s[1], s[4] - s[2]) + 1
     return 1
+
+
+# ---------------------------------------------------------------- merging
+def sort_structural(shapes):
+    """Bottom-up; at the same height bigger shapes first, so smaller ones paint over them."""
+    def y0(s):
+        return s[5] if s[0] in ("ROOF", "GABLE") else s[2]
+    return sorted(shapes, key=lambda s: (y0(s), -volume(s)))
+
+
+def merge_boxes(boxes, others, detail, target, before, draw, absorb=2):
+    """Greedily join two boxes into their bounding box when that box covers no empty cell
+    (only cells of its material, windows/doors, or pieces drawn over it later) and the drawn
+    build does not change at all. Same-material boxes first; then a tiny box (<= `absorb`
+    cells, e.g. one odd accent block) may be swallowed by a much bigger neighbour of another
+    material, which changes only those few cells. `before` is updated in place."""
+    boxes = list(boxes)
+    mat_val = {}
+    for b in boxes:
+        mat_val.setdefault(b[7], int(target[b[1], b[2], b[3]]) if target[b[1], b[2], b[3]] < 100 else None)
+    for absorbing in (False, True):
+        changed = True
+        while changed:
+            changed = False
+            boxes.sort(key=volume)
+            for i in range(len(boxes)):
+                a = boxes[i]
+                if absorbing and volume(a) > absorb:
+                    break
+                cands = []
+                for j, b in enumerate(boxes):
+                    if j == i or (b[7] != a[7]) != absorbing:
+                        continue
+                    if absorbing and volume(b) < 4 * volume(a):
+                        continue
+                    lo = [min(a[k], b[k]) for k in (1, 2, 3)]
+                    hi = [max(a[k], b[k]) for k in (4, 5, 6)]
+                    # must touch or nearly touch (gap of at most 2) on every axis
+                    if any(max(a[k], b[k]) - min(a[k + 3], b[k + 3]) > 3 for k in (1, 2, 3)):
+                        continue
+                    region = target[lo[0]:hi[0] + 1, lo[1]:hi[1] + 1, lo[2]:hi[2] + 1]
+                    if (region == 0).any():
+                        continue
+                    cands.append((region.size, j, lo, hi, b[7]))
+                for _, j, lo, hi, name in sorted(cands):
+                    m = ("BOX", *lo, *hi, name)
+                    trial = [b for k, b in enumerate(boxes) if k not in (i, j)] + [m]
+                    after = draw(others + trial)
+                    sl = np.s_[lo[0]:hi[0] + 1, lo[1]:hi[1] + 1, lo[2]:hi[2] + 1]
+                    want = before[sl].copy()
+                    if absorbing:
+                        v = mat_val.get(name)
+                        if v is None:
+                            continue
+                        al = np.s_[a[1] - lo[0]:a[4] - lo[0] + 1, a[2] - lo[1]:a[5] - lo[1] + 1,
+                                   a[3] - lo[2]:a[6] - lo[2] + 1]
+                        if (want[al] != mat_val.get(a[7], -1)).any():
+                            continue             # tiny box is (partly) painted over anyway: skip
+                        want[al] = v
+                    if np.array_equal(after[sl], want):
+                        boxes = trial
+                        before[sl] = want
+                        changed = True
+                        break
+                if changed:
+                    break
+    return boxes
+
+
+def shells_where_safe(others, boxes, before, draw):
+    """Rings of 4 thin walls of one material -> SHELL, kept only if the drawing is unchanged."""
+    out = list(boxes)
+    for name in sorted({b[7] for b in boxes}):
+        mine = [tuple(b[1:7]) for b in out if b[0] == "BOX" and b[7] == name]
+        shells, left = find_shells(mine)
+        if not shells:
+            continue
+        trial = [b for b in out if not (b[0] == "BOX" and b[7] == name)] + \
+                [("SHELL", *s, name) for s in shells] + [("BOX", *b, name) for b in left]
+        if np.array_equal(draw(others + trial), before):
+            out = trial
+    return others + out
 
 
 # ---------------------------------------------------------------- one build
@@ -451,10 +674,26 @@ def convert(path, palette, order):
             for p in cells & best[2]:
                 rest[p] = False
 
-    # 4. boxes per material; windows/doors inside a wall count as wall (punched out later)
     see = keep & ((kind == "glass") | (kind == "door"))
+
+    # 3b. more roofs (any block, also several roofs touching), then gable-end triangles
+    for finder, op in ((find_block_roofs, "ROOF"), (find_gable_ends, "GABLE")):
+        for mid in np.unique(target[rest & (kind != "glass")]):
+            if mid == 0 or mid >= 100:
+                continue
+            M = rest & (target == mid) & (kind != "glass")
+            if M.sum() < 6:
+                continue
+            for x0, z0, x1, z1, y, axis, cells in finder(M, M | see):
+                shapes.append((op, int(x0), int(z0), int(x1), int(z1), int(y), axis, palette[mid - 1]))
+                for p in cells:
+                    if M[p]:
+                        rest[p] = False
+
+    # 4. boxes per material; windows/doors inside a wall count as wall (punched out later)
+    boxes = []
     for mid in np.unique(target[rest & (kind != "glass")]):
-        if mid == 0:
+        if mid == 0 or mid >= 100:
             continue
         mask = rest & (target == mid) & (kind != "glass")
         fill = mask.copy()
@@ -473,16 +712,7 @@ def convert(path, palette, order):
                 if all(hit):
                     fill[p] = True
                     break
-        name = palette[mid - 1]
-        bx = boxes_for(fill)
-        shells, bx = find_shells(bx)
-        shapes += [("SHELL", *s, name) for s in shells]
-        for x0, y0, z0, x1, y1, z1 in bx:
-            if (x0, y0, z0) == (x1, y1, z1):
-                shapes.append(("BLOCK", x0, y0, z0, name))
-            else:
-                shapes.append(("BOX", x0, y0, z0, x1, y1, z1, name))
-    structural = sorted(shapes, key=lambda s: (s[5] if s[0] == "ROOF" else s[2], -volume(s)))
+        boxes += [("BOX", *b, palette[mid - 1]) for b in boxes_for(fill)]
 
     # 5. windows (glass), then doors, fences, lights
     detail = []
@@ -513,10 +743,21 @@ def convert(path, palette, order):
         detail.append(("LIGHT", *map(int, p), mats[blocks[p]] or "lantern"))
     detail.sort(key=lambda s: ["BOX", "BLOCK", "DOOR", "FENCE", "LIGHT"].index(s[0]))
 
-    # 6. fit the budget: drop smallest shapes (never doors) until it fits
+    # 6. merge boxes that belong together (a wall, a floor) into one bigger box drawn first, with the
+    #    pieces of other materials drawn over it afterwards; then rings of 4 walls -> SHELL.
+    #    Both steps are only kept where the drawn result stays exactly the same.
+    mat_id = {m: pal_id[m] for m in palette}
+    draw = lambda sh: render(sort_structural(sh) + detail, blocks.shape, mat_id, door_id, light_id, fence_id)
+    before = draw(shapes + boxes)
+    boxes = merge_boxes(boxes, shapes, detail, target, before, draw)
+    structural = shells_where_safe(shapes, boxes, before, draw)
+    structural = sort_structural([("BLOCK", s[1], s[2], s[3], s[7]) if s[0] == "BOX" and s[1:4] == s[4:7] else s
+                                  for s in structural])
+
+    # 7. fit the budget: drop smallest shapes (never doors) until it fits
     seq = structural + detail
     cost = sum(OP_COST[s[0]] for s in seq)
-    dropped = 0
+    full_shapes, full_tokens, dropped = len(seq), cost, 0
     if cost > BUDGET:
         ranked = sorted((s for s in seq if s[0] != "DOOR"), key=volume)
         gone = set()
@@ -526,10 +767,10 @@ def convert(path, palette, order):
             gone.add(id(s)); cost -= OP_COST[s[0]]; dropped += 1
         seq = [s for s in seq if id(s) not in gone]
 
-    mat_id = {m: pal_id[m] for m in palette}
     recon = render(seq, blocks.shape, mat_id, door_id, light_id, fence_id)
     seq = [tuple(int(v) if isinstance(v, (np.integer,)) else v for v in s) for s in seq]
     return {"status": "ok", "size": [X, Y, Z], "shapes": len(seq), "tokens": cost, "dropped": dropped,
+            "full_shapes": full_shapes, "full_tokens": full_tokens,
             "match": round(score(target, recon), 3), "seq": seq,
             "_target": target, "_recon": recon}
 
@@ -586,6 +827,11 @@ def preview_blocks(seq, size):
                 else:
                     f = {("X", "lo"): "south", ("X", "hi"): "north", ("Z", "lo"): "east", ("Z", "hi"): "west"}[(axis, part)]
                     g[x, yy, z] = nid(f"{st}[facing={f}]")
+        elif op == "GABLE":
+            _, x0, z0, x1, z1, y, axis, m = s
+            for x, yy, z in gable_ends(x0, z0, x1, z1, y, axis):
+                if x < size[0] and yy < size[1] and z < size[2]:
+                    g[x, yy, z] = nid(m)
         elif op == "BLOCK":
             _, x, y, z, m = s
             g[x, y, z] = nid(m)
@@ -690,7 +936,9 @@ def main():
         for cut in (0.5, 0.6, 0.7, 0.8, 0.9):
             print(f"  >= {cut:.0%}: {int((m >= cut).sum()):5d} builds ({(m >= cut).mean():.0%})")
         print(f"tokens: median {int(np.median(t))}, {sum(r['dropped'] > 0 for r in ok)} builds had small shapes dropped to fit")
-        print(f"shapes: median {int(np.median([r['shapes'] for r in ok]))}")
+        print(f"shapes: median {int(np.median([r['shapes'] for r in ok]))} "
+              f"(before dropping: median {int(np.median([r['full_shapes'] for r in ok]))} shapes, "
+              f"{int(np.median([r['full_tokens'] for r in ok]))} tokens)")
     errs = [r["status"] for r in results.values() if r["status"].startswith("error")][:5]
     for e in errs:
         print("  ", e)

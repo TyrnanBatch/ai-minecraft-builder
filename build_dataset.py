@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 ARITY = {"BOX": 7, "SHELL": 7, "CYL": 6, "CONE": 6, "ROOF": 7, "DOOR": 5, "LIGHT": 4,
-         "FENCE": 6, "TREE": 5, "BLOCK": 4}
+         "FENCE": 6, "TREE": 5, "BLOCK": 4, "GABLE": 7}
 FACINGS, AXES = ["N", "E", "S", "W"], ["X", "Z"]
 LIGHT_KINDS, TREE_KINDS = ["lantern", "torch", "glowstone"], ["oak", "spruce", "birch"]
 VOCAB_SIZE = 128
@@ -72,9 +72,9 @@ def transform(shapes, size, rot, mirror):
         if op in ("BOX", "SHELL"):
             (x0, z0), (x1, z1) = xz(a[0], a[2]), xz(a[3], a[5])
             out.append([op, min(x0, x1), a[1], min(z0, z1), max(x0, x1), a[4], max(z0, z1), a[6]])
-        elif op in ("ROOF", "FENCE"):
+        elif op in ("ROOF", "GABLE", "FENCE"):
             (x0, z0), (x1, z1) = xz(a[0], a[1]), xz(a[2], a[3])
-            rest = [a[4], axis(a[5]), a[6]] if op == "ROOF" else [a[4], a[5]]
+            rest = [a[4], axis(a[5]), a[6]] if op != "FENCE" else [a[4], a[5]]
             out.append([op, min(x0, x1), min(z0, z1), max(x0, x1), max(z0, z1)] + rest)
         elif op in ("DOOR", "LIGHT", "BLOCK"):
             x, z = xz(a[0], a[2])
