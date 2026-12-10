@@ -1,0 +1,33 @@
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# --- Raw datasets (large, and their licences don't let us re-share them) ---
+data/
+
+# --- Generated training data (large; anyone can rebuild it with the scripts) ---
+training_data/
+
+# --- Trained weights (attach the final ones to a GitHub Release instead) ---
+models/
+*.pt
+
+# --- Test builds and previews ---
+# These are useful locally. Copy the best few into docs/images/ as screenshots instead.
+test_converter_schem*/
+test_model_schem/
+*.schem
+
+# --- Logs, editor and OS junk ---
+*.log
+nohup.out
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Unrelated files that ended up in the folder ---
+*.zip
+tyrnan@*
