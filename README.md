@@ -27,38 +27,42 @@ Everything runs locally on two everyday machines. No cloud GPUs or paid APIs wer
 
 All 4,074 builds were described by **Qwen 3.5 (9B)** running in Ollama, with the work split across both machines.
 
-## Current version: v1
+## Current version: v2
 
 | | |
 |---|---|
-| Parameters | 108k |
-| Training time | ~25 min on a GTX 980 Ti |
+| Parameters | 310k |
+| Training time | ~45 min to its best model (epoch 31) on a GTX 980 Ti |
+| Test loss | 0.998 |
 | Input | up to 20 words |
-| Output | shape tokens, max 512 (about 60–100 shapes) |
+| Output | shape tokens, max 512 (about 60–100 shapes), sampled at temperature 0.4 |
 | Build space | 32 × 48 × 32 |
 | Status | Python model only: not playable in Minecraft yet |
 
-## Known issues (v1)
+### What v2 builds right now (temperature 0.4)
 
-- **No playable world yet.** v1 only runs in Python (PyTorch). It hasn't been compiled into a datapack, so there's no world file to download and nothing runs inside Minecraft yet.
-- **Lumpy layouts.** Builds use the right materials and size, but they don't read clearly as houses.
-
-### What v1 builds right now
-
-| "small wooden cabin with a dark roof" | "big stone house with a garden" |
+| "cozy cottage with a fence" | "tall narrow brick tower" |
 |---|---|
-| ![v1 wooden cabin](docs/images/v1/small_wooden_cabin.png) | ![v1 stone house](docs/images/v1/big_stone_house.png) |
+| ![v2 cottage](docs/images/v2/cozy_cottage_with_fence_temp_40.png) | ![v2 tower](docs/images/v2/tall_narrow_brick_tower_t40.png) |
 
-The materials and rough size match the prompts, but the shapes are stacked slabs rather than clear houses.
+The cottage now reads as a building, with walls, corner posts, windows, a door and a roof. The tower shows the main weakness: it ignored "tall" and "brick".
 
-See [docs/versions/v1.md](docs/versions/v1.md) for details.
+## Known issues (v2)
+
+- **No playable world yet.** v2 only runs in Python (PyTorch). It hasn't been compiled into a datapack, so there's no world file to download and nothing runs inside Minecraft yet.
+- **Not good houses yet.** Roofs are stacked slabs rather than slopes, and the proportions are off.
+- **Prompt details get lost.** Size and material words like "tall" and "brick" are sometimes ignored.
+- **Overfitting.** Test loss was best at epoch 31 and then got worse, so the model memorises builds instead of learning general rules.
+
+v3 is in progress: cleaner roof shapes in the training data, dropout, and shorter training. See [docs/versions/v2.md](docs/versions/v2.md) for details.
 
 ## Version history
 
 | Version | Params | Training time | What changed | Result |
 |---|---|---|---|---|
 | [v1](docs/versions/v1.md) | 108k | ~25 min | First model | Right materials and size, lumpy layout, not in game yet |
-| v2 | ~300k | – | Bigger model, longer training | In progress |
+| [v2](docs/versions/v2.md) | 310k | ~45 min to best (200 epoch run) | Bigger model, temperature 0.4 | More house-like, overfits after epoch 31, ignores some prompt words |
+| v3 | ~310k | – | Cleaner roof shapes, dropout, ~40 epochs | In progress |
 
 ## Download and play
 
